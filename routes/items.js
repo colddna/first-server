@@ -1,54 +1,85 @@
 import express from 'express';
+import mongoose from 'mongoose';
+import Task from '../models/Task.js';
 
 const router = express.Router();
 
-let tasks = [
-  { id: 1, title: 'Learn Express', done: true },
-  { id: 2, title: 'Build a CRUD API', done: false },
-  { id: 3, title: 'Add status codes', done: false },
-];
+const EDITABLE_FIELDS = ['title', 'done', 'priority', 'dueDate'];
 
-router.get('/', (req, res) => {
+// Copy only fields the client may set, so they can't overwrite _id or timestamps.
+function pickEditable(body = {}) {
+  const updates = {};
+  for (const field of EDITABLE_FIELDS) {
+    if (body[field] !== undefined) updates[field] = body[field];
+  }
+  return updates;
+}
+
+// Bad client input becomes a 400; anything else goes on to the error handler as a 500.
+function handleBadInput(res, err) {
+  if (err instanceof mongoose.Error.ValidationError) {
+    const messages = Object.values(err.errors).map((e) =>
+      e.name === 'CastError' ? `Invalid value for ${e.path}` : e.message
+    );
+    return res.status(400).json({ error: messages.join(', ') });
+  }
+  if (err instanceof mongoose.Error.CastError) {
+    return res.status(400).json({ error: `Invalid value for ${err.path}` });
+  }
+  throw err;
+}
+
+router.get('/', async (req, res) => {
+  const tasks = await Task.find().sort({ createdAt: -1 });
   res.json(tasks);
 });
 
-router.get('/:id', (req, res) => {
-  const task = tasks.find((t) => t.id === Number(req.params.id));
-  if (!task) return res.status(404).json({ error: 'Task not found' });
-
-  res.status(200).json(task);
-});
-
-router.post('/', (req, res) => {
-  const { title, done = false } = req.body ?? {};
-  if (typeof title !== 'string' || title.trim() === '') {
-    return res.status(400).json({ error: 'Title is required' });
+router.get('/:id', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ error: 'Task not found' });
   }
 
-  const task = {
-    id: Date.now(),
-    title: title.trim(),
-    done,
-  };
-  tasks.push(task);
-  res.status(201).json(task);
-});
-
-router.put('/:id', (req, res) => {
-  const task = tasks.find((t) => t.id === Number(req.params.id));
+  const task = await Task.findById(req.params.id);
   if (!task) return res.status(404).json({ error: 'Task not found' });
 
-  const { title, done } = req.body ?? {};
-  if (title !== undefined) task.title = title;
-  if (done !== undefined) task.done = done;
   res.status(200).json(task);
 });
 
-router.delete('/:id', (req, res) => {
-  const index = tasks.findIndex((t) => t.id === Number(req.params.id));
-  if (index === -1) return res.status(404).json({ error: 'Task not found' });
+router.post('/', async (req, res) => {
+  try {
+    const task = await Task.create(pickEditable(req.body ?? {}));
+    res.status(201).json(task);
+  } catch (err) {
+    return handleBadInput(res, err);
+  }
+});
 
-  tasks.splice(index, 1);
+router.put('/:id', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ error: 'Task not found' });
+  }
+
+  try {
+    const task = await Task.findByIdAndUpdate(req.params.id, pickEditable(req.body ?? {}), {
+      returnDocument: 'after',
+      runValidators: true,
+    });
+    if (!task) return res.status(404).json({ error: 'Task not found' });
+
+    res.status(200).json(task);
+  } catch (err) {
+    return handleBadInput(res, err);
+  }
+});
+
+router.delete('/:id', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ error: 'Task not found' });
+  }
+
+  const task = await Task.findByIdAndDelete(req.params.id);
+  if (!task) return res.status(404).json({ error: 'Task not found' });
+
   res.sendStatus(204);
 });
 
