@@ -80,7 +80,7 @@ router.delete('/:id', async (req, res) => {
   const task = await Task.findByIdAndDelete(req.params.id);
   if (!task) return res.status(404).json({ error: 'Task not found' });
 
-  res.sendStatus(204);
+  res.status(200).json({ message: 'Task deleted', task });
 });
 
 export default router;
