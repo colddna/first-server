@@ -6,6 +6,13 @@ const router = express.Router();
 
 const EDITABLE_FIELDS = ['title', 'done', 'priority', 'dueDate'];
 const SORTABLE_FIELDS = ['title', 'done', 'priority', 'dueDate', 'createdAt', 'updatedAt'];
+const MAX_LIMIT = 100;
+
+// parseInt a query value; use the fallback if it isn't a whole number of 1 or more.
+function toPositiveInt(value, fallback) {
+  const n = parseInt(value, 10);
+  return Number.isSafeInteger(n) && n >= 1 ? n : fallback;
+}
 
 // Copy only fields the client may set, so they can't overwrite _id or timestamps.
 function pickEditable(body = {}) {
@@ -52,7 +59,12 @@ router.get('/', async (req, res) => {
     sort = fields.join(' ');
   }
 
-  const tasks = await Task.find(filter).sort(sort);
+  // e.g. ?page=2&limit=10. Missing or invalid values fall back to page 1, limit 20.
+  const page = toPositiveInt(req.query.page, 1);
+  const limit = Math.min(toPositiveInt(req.query.limit, 20), MAX_LIMIT);
+  const skip = (page - 1) * limit;
+
+  const tasks = await Task.find(filter).sort(sort).skip(skip).limit(limit);
   res.json(tasks);
 });
 
