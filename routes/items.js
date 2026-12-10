@@ -30,7 +30,7 @@ function handleBadInput(res, err) {
 }
 
 router.get('/', async (req, res) => {
-  const tasks = await Task.find().sort({ createdAt: -1 });
+  const tasks = await Task.find();
   res.json(tasks);
 });
 
