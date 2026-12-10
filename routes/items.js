@@ -46,6 +46,21 @@ router.get('/:id', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
+  const { title } = req.body ?? {};
+  if (title === undefined || title === null) {
+    return res.status(400).json({ error: 'Title is required' });
+  }
+  if (typeof title !== 'string') {
+    return res.status(400).json({ error: 'Title must be a string' });
+  }
+  const trimmed = title.trim();
+  if (trimmed.length < 1) {
+    return res.status(400).json({ error: 'Title cannot be empty' });
+  }
+  if (trimmed.length > 200) {
+    return res.status(400).json({ error: 'Title must be 200 characters or fewer' });
+  }
+
   try {
     const task = await Task.create(pickEditable(req.body ?? {}));
     res.status(201).json(task);

@@ -6,7 +6,7 @@ const taskSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Title is required'],
       trim: true,
-      maxlength: [100, 'Title must be 100 characters or fewer'],
+      maxlength: [200, 'Title must be 200 characters or fewer'],
     },
     done: {
       type: Boolean,
