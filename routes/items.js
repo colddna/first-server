@@ -1,11 +1,15 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import Task from '../models/Task.js';
+// Registers the User model so .populate('userId') can find it.
+import '../models/User.js';
 
 const router = express.Router();
 
 const EDITABLE_FIELDS = ['title', 'done', 'priority', 'dueDate'];
 const SORTABLE_FIELDS = ['title', 'done', 'priority', 'dueDate', 'createdAt', 'updatedAt'];
+// Every User field except the password hash, which must never leave the server.
+const USER_FIELDS = '-passwordHash';
 const MAX_LIMIT = 100;
 
 // parseInt a query value; use the fallback if it isn't a whole number of 1 or more.
@@ -64,7 +68,7 @@ router.get('/', async (req, res) => {
   const limit = Math.min(toPositiveInt(req.query.limit, 20), MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const tasks = await Task.find(filter).sort(sort).skip(skip).limit(limit);
+  const tasks = await Task.find(filter).sort(sort).skip(skip).limit(limit).populate('userId', USER_FIELDS);
   res.json(tasks);
 });
 
@@ -73,7 +77,7 @@ router.get('/:id', async (req, res) => {
     return res.status(404).json({ error: 'Task not found' });
   }
 
-  const task = await Task.findById(req.params.id);
+  const task = await Task.findById(req.params.id).populate('userId', USER_FIELDS);
   if (!task) return res.status(404).json({ error: 'Task not found' });
 
   res.status(200).json(task);
@@ -96,7 +100,8 @@ router.post('/', async (req, res) => {
   }
 
   try {
-    const task = await Task.create(pickEditable(req.body ?? {}));
+    // userId is set only on create, so PUT can't move a task to another user.
+    const task = await Task.create({ ...pickEditable(req.body ?? {}), userId: req.body.userId });
     res.status(201).json(task);
   } catch (err) {
     return handleBadInput(res, err);
