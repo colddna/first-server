@@ -25,6 +25,11 @@ app.get('/api/time', async (req, res) => {
 
 app.use('/tasks', itemsRouter);
 
+// Any request that didn't match a route above gets a JSON 404 instead of Express's HTML page.
+app.use((req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
 app.use(errorHandler);
 
 await connectDB(config.mongoUri);
