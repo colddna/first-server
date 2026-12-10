@@ -1,5 +1,4 @@
 import express from 'express';
-import mongoose from 'mongoose';
 import Task from '../models/Task.js';
 // Registers the User model so .populate('userId') can find it.
 import '../models/User.js';
@@ -29,18 +28,22 @@ function pickEditable(body = {}) {
   return updates;
 }
 
-// Bad client input becomes a 400; anything else goes on to the error handler as a 500.
-function handleBadInput(res, err) {
-  if (err instanceof mongoose.Error.ValidationError) {
+// Turn an error from a database call into a safe response.
+// The client only ever gets a short message; the real error stays in the server log.
+function sendError(res, err) {
+  if (err.name === 'ValidationError') {
     const messages = Object.values(err.errors).map((e) =>
       e.name === 'CastError' ? `Invalid value for ${e.path}` : e.message
     );
     return res.status(400).json({ error: messages.join(', ') });
   }
-  if (err instanceof mongoose.Error.CastError) {
-    return res.status(400).json({ error: `Invalid value for ${err.path}` });
+  if (err.name === 'CastError') {
+    // A bad :id in the URL. In PUT, a bad body value (like dueDate) can also land here.
+    const message = err.path === '_id' ? 'Invalid ID format' : `Invalid value for ${err.path}`;
+    return res.status(400).json({ error: message });
   }
-  throw err;
+  console.error(err);
+  return res.status(500).json({ error: 'Something went wrong' });
 }
 
 router.get('/', async (req, res) => {
@@ -68,19 +71,23 @@ router.get('/', async (req, res) => {
   const limit = Math.min(toPositiveInt(req.query.limit, 20), MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const tasks = await Task.find(filter).sort(sort).skip(skip).limit(limit).populate('userId', USER_FIELDS);
-  res.json(tasks);
+  try {
+    const tasks = await Task.find(filter).sort(sort).skip(skip).limit(limit).populate('userId', USER_FIELDS);
+    res.json(tasks);
+  } catch (err) {
+    return sendError(res, err);
+  }
 });
 
 router.get('/:id', async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
-    return res.status(404).json({ error: 'Task not found' });
+  try {
+    const task = await Task.findById(req.params.id).populate('userId', USER_FIELDS);
+    if (!task) return res.status(404).json({ error: 'Not found' });
+
+    res.status(200).json(task);
+  } catch (err) {
+    return sendError(res, err);
   }
-
-  const task = await Task.findById(req.params.id).populate('userId', USER_FIELDS);
-  if (!task) return res.status(404).json({ error: 'Task not found' });
-
-  res.status(200).json(task);
 });
 
 router.post('/', async (req, res) => {
@@ -101,40 +108,36 @@ router.post('/', async (req, res) => {
 
   try {
     // userId is set only on create, so PUT can't move a task to another user.
-    const task = await Task.create({ ...pickEditable(req.body ?? {}), userId: req.body.userId });
+    const task = await Task.create({ ...pickEditable(req.body), userId: req.body.userId });
     res.status(201).json(task);
   } catch (err) {
-    return handleBadInput(res, err);
+    return sendError(res, err);
   }
 });
 
 router.put('/:id', async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
-    return res.status(404).json({ error: 'Task not found' });
-  }
-
   try {
     const task = await Task.findByIdAndUpdate(req.params.id, pickEditable(req.body ?? {}), {
       returnDocument: 'after',
       runValidators: true,
     });
-    if (!task) return res.status(404).json({ error: 'Task not found' });
+    if (!task) return res.status(404).json({ error: 'Not found' });
 
     res.status(200).json(task);
   } catch (err) {
-    return handleBadInput(res, err);
+    return sendError(res, err);
   }
 });
 
 router.delete('/:id', async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
-    return res.status(404).json({ error: 'Task not found' });
+  try {
+    const task = await Task.findByIdAndDelete(req.params.id);
+    if (!task) return res.status(404).json({ error: 'Not found' });
+
+    res.status(200).json({ message: 'Task deleted', task });
+  } catch (err) {
+    return sendError(res, err);
   }
-
-  const task = await Task.findByIdAndDelete(req.params.id);
-  if (!task) return res.status(404).json({ error: 'Task not found' });
-
-  res.status(200).json({ message: 'Task deleted', task });
 });
 
 export default router;
