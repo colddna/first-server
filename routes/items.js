@@ -5,6 +5,7 @@ import Task from '../models/Task.js';
 const router = express.Router();
 
 const EDITABLE_FIELDS = ['title', 'done', 'priority', 'dueDate'];
+const SORTABLE_FIELDS = ['title', 'done', 'priority', 'dueDate', 'createdAt', 'updatedAt'];
 
 // Copy only fields the client may set, so they can't overwrite _id or timestamps.
 function pickEditable(body = {}) {
@@ -32,7 +33,26 @@ function handleBadInput(res, err) {
 }
 
 router.get('/', async (req, res) => {
-  const tasks = await Task.find();
+  const filter = {};
+  // Query values are always strings, so turn "true" into a real boolean.
+  if (req.query.done !== undefined) {
+    filter.done = req.query.done === 'true';
+  }
+
+  // e.g. ?sort=title or ?sort=-createdAt; a leading - means descending.
+  const { sort: requested } = req.query;
+  let sort = '-createdAt';
+  if (requested !== undefined && requested !== '') {
+    // Only allow known fields, so a malformed value gets a 400 instead of crashing .sort().
+    const fields = typeof requested === 'string' ? requested.trim().split(/\s+/) : [];
+    const valid = fields.length > 0 && fields.every((f) => SORTABLE_FIELDS.includes(f.replace(/^-/, '')));
+    if (!valid) {
+      return res.status(400).json({ error: `sort must be one of: ${SORTABLE_FIELDS.join(', ')} (prefix with - for descending)` });
+    }
+    sort = fields.join(' ');
+  }
+
+  const tasks = await Task.find(filter).sort(sort);
   res.json(tasks);
 });
 
