@@ -12,6 +12,8 @@ function pickEditable(body = {}) {
   for (const field of EDITABLE_FIELDS) {
     if (body[field] !== undefined) updates[field] = body[field];
   }
+  // Mongoose would turn "yes", "no", 1, "true" into booleans; keep done only if it's a real boolean.
+  if (typeof updates.done !== 'boolean') delete updates.done;
   return updates;
 }
 
