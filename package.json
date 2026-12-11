@@ -10,6 +10,7 @@
     "test": "node --env-file-if-exists=.env --experimental-vm-modules node_modules/jest/bin/jest.js"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "dotenv": "^18.0.10",
     "express": "^5.1.0",
     "mongoose": "^9.13.3",
