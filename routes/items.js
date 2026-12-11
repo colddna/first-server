@@ -8,7 +8,7 @@ const router = express.Router();
 const EDITABLE_FIELDS = ['title', 'done', 'priority', 'dueDate'];
 const SORTABLE_FIELDS = ['title', 'done', 'priority', 'dueDate', 'createdAt', 'updatedAt'];
 // Every User field except the password hash, which must never leave the server.
-const USER_FIELDS = '-passwordHash';
+const USER_FIELDS = '-password';
 const MAX_LIMIT = 100;
 
 // parseInt a query value; use the fallback if it isn't a whole number of 1 or more.

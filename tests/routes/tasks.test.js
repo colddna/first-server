@@ -12,7 +12,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  user = await User.create({ email: 'tester@example.com', passwordHash: 'not-a-real-hash' });
+  user = await User.create({ email: 'tester@example.com', password: 'test-password', name: 'Tester' });
 });
 
 afterEach(async () => {
