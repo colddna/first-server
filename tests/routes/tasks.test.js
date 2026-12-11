@@ -39,6 +39,17 @@ describe('GET /tasks', () => {
     expect(res.body).toHaveLength(2);
   });
 
+  test("returns only the caller's tasks", async () => {
+    const otherUser = await User.create({ email: 'other@example.com', password: 'other-password', name: 'Other' });
+    await Task.create({ title: 'Mine', userId: user._id });
+    await Task.create({ title: 'Theirs', userId: otherUser._id });
+
+    const res = await request(app).get('/tasks').set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.map((t) => t.title)).toEqual(['Mine']);
+  });
+
   test('returns 401 without a token and no task data', async () => {
     await Task.create({ title: 'Private', userId: user._id });
 
@@ -59,6 +70,25 @@ describe('GET /tasks/:id', () => {
     expect(Array.isArray(res.body)).toBe(false);
     expect(res.body._id).toBe(task._id.toString());
     expect(res.body.title).toBe('Find me');
+  });
+
+  test("returns 403 for another user's task, without its data", async () => {
+    const otherUser = await User.create({ email: 'other@example.com', password: 'other-password', name: 'Other' });
+    const theirTask = await Task.create({ title: 'Their secret', userId: otherUser._id });
+
+    const res = await request(app).get(`/tasks/${theirTask._id}`).set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'Forbidden' });
+  });
+
+  test('returns 403, not a crash, for an old task with no owner', async () => {
+    // Inserted directly, skipping the schema, like tasks saved before userId was required.
+    const { insertedId } = await Task.collection.insertOne({ title: 'Ownerless', done: false });
+
+    const res = await request(app).get(`/tasks/${insertedId}`).set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(403);
   });
 });
 
@@ -83,6 +113,20 @@ describe('POST /tasks', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'Title is required' });
     expect(await Task.countDocuments()).toBe(0);
+  });
+
+  test('sets the owner from the token, ignoring any userId in the body', async () => {
+    const otherUser = await User.create({ email: 'other@example.com', password: 'other-password', name: 'Other' });
+
+    const res = await request(app)
+      .post('/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Mine, not theirs', userId: otherUser._id.toString() });
+
+    expect(res.status).toBe(201);
+    expect(res.body.userId).toBe(user._id.toString());
+    const saved = await Task.findById(res.body._id);
+    expect(saved.userId.toString()).toBe(user._id.toString());
   });
 
   test('returns 401 without a token and creates nothing', async () => {

@@ -49,7 +49,8 @@ function sendError(res, err) {
 
 // GET /tasks is protected because tasks are personal and each one exposes its owner's email, name, and role.
 router.get('/', requireAuth, async (req, res) => {
-  const filter = {};
+  // Only the caller's own tasks; the other query options below narrow this further.
+  const filter = { userId: req.user.sub };
   // Query values are always strings, so turn "true" into a real boolean.
   if (req.query.done !== undefined) {
     filter.done = req.query.done === 'true';
@@ -84,9 +85,16 @@ router.get('/', requireAuth, async (req, res) => {
 // GET /tasks/:id is protected because a single task reveals its owner's details just like the list does.
 router.get('/:id', requireAuth, async (req, res) => {
   try {
-    const task = await Task.findById(req.params.id).populate('userId', USER_FIELDS);
+    const task = await Task.findById(req.params.id);
     if (!task) return res.status(404).json({ error: 'Not found' });
 
+    // Compare owners before populate, while task.userId is still a plain id.
+    // Older tasks saved before userId existed have no owner (undefined), so they belong to no one: 403.
+    if (task.userId?.toString() !== req.user.sub) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    await task.populate('userId', USER_FIELDS);
     res.status(200).json(task);
   } catch (err) {
     return sendError(res, err);
@@ -110,8 +118,8 @@ router.post('/', requireAuth, async (req, res) => {
   }
 
   try {
-    // userId is set only on create, so PUT can't move a task to another user.
-    const task = await Task.create({ ...pickEditable(req.body), userId: req.body.userId });
+    // The owner comes from the verified token, never the body, so a caller can only create tasks for themselves.
+    const task = await Task.create({ title: trimmed, userId: req.user.sub });
     res.status(201).json(task);
   } catch (err) {
     return sendError(res, err);
