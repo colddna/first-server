@@ -47,7 +47,8 @@ function sendError(res, err) {
   return res.status(500).json({ error: 'Something went wrong' });
 }
 
-router.get('/', async (req, res) => {
+// GET /tasks is protected because tasks are personal and each one exposes its owner's email, name, and role.
+router.get('/', requireAuth, async (req, res) => {
   const filter = {};
   // Query values are always strings, so turn "true" into a real boolean.
   if (req.query.done !== undefined) {
@@ -80,7 +81,8 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.get('/:id', async (req, res) => {
+// GET /tasks/:id is protected because a single task reveals its owner's details just like the list does.
+router.get('/:id', requireAuth, async (req, res) => {
   try {
     const task = await Task.findById(req.params.id).populate('userId', USER_FIELDS);
     if (!task) return res.status(404).json({ error: 'Not found' });
@@ -116,7 +118,7 @@ router.post('/', requireAuth, async (req, res) => {
   }
 });
 
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireAuth, async (req, res) => {
   try {
     const task = await Task.findByIdAndUpdate(req.params.id, pickEditable(req.body ?? {}), {
       returnDocument: 'after',
@@ -130,7 +132,7 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const task = await Task.findByIdAndDelete(req.params.id);
     if (!task) return res.status(404).json({ error: 'Not found' });

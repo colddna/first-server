@@ -32,11 +32,20 @@ describe('GET /tasks', () => {
     await Task.create({ title: 'First', userId: user._id });
     await Task.create({ title: 'Second', userId: user._id });
 
-    const res = await request(app).get('/tasks');
+    const res = await request(app).get('/tasks').set('Authorization', `Bearer ${token}`);
 
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
     expect(res.body).toHaveLength(2);
+  });
+
+  test('returns 401 without a token and no task data', async () => {
+    await Task.create({ title: 'Private', userId: user._id });
+
+    const res = await request(app).get('/tasks');
+
+    expect(res.status).toBe(401);
+    expect(JSON.stringify(res.body)).not.toContain('tester@example.com');
   });
 });
 
@@ -44,7 +53,7 @@ describe('GET /tasks/:id', () => {
   test('returns one task', async () => {
     const task = await Task.create({ title: 'Find me', userId: user._id });
 
-    const res = await request(app).get(`/tasks/${task._id}`);
+    const res = await request(app).get(`/tasks/${task._id}`).set('Authorization', `Bearer ${token}`);
 
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(false);
