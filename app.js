@@ -3,6 +3,7 @@ import morgan from 'morgan';
 import { requestTimer } from './middleware/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import itemsRouter from './routes/items.js';
+import authRouter from './routes/auth.js';
 
 // Builds the Express app without connecting to MongoDB or listening on a port,
 // so tests can import it and send requests straight to it with Supertest.
@@ -25,6 +26,7 @@ app.get('/api/time', async (req, res) => {
   res.json({ now: new Date().toISOString() });
 });
 
+app.use('/', authRouter);
 app.use('/tasks', itemsRouter);
 
 // Any request that didn't match a route above gets a JSON 404 instead of Express's HTML page.
