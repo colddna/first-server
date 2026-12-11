@@ -82,7 +82,7 @@ router.post('/login', async (req, res) => {
 
     // 4. Sign a token that expires in 1 hour.
     const token = jwt.sign(
-      { sub: user._id.toString(), email: user.email, role: user.role },
+      { sub: user._id, email: user.email, role: user.role },
       process.env.JWT_SECRET,
       { expiresIn: '1h' }
     );
