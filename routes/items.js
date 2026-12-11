@@ -2,6 +2,7 @@ import express from 'express';
 import Task from '../models/Task.js';
 // Registers the User model so .populate('userId') can find it.
 import '../models/User.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -90,7 +91,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', requireAuth, async (req, res) => {
   const { title } = req.body ?? {};
   if (title === undefined || title === null) {
     return res.status(400).json({ error: 'Title is required' });

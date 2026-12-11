@@ -4,8 +4,10 @@ import Task from '../../models/Task.js';
 import User from '../../models/User.js';
 import { connectTestDb, clearTestDb, disconnectTestDb } from '../testDb.js';
 
-// Every task needs an owner, so each test gets a fresh user to attach tasks to.
+// Every task needs an owner, so each test gets a fresh user to attach tasks to,
+// plus a login token for the routes that require one.
 let user;
+let token;
 
 beforeAll(async () => {
   await connectTestDb();
@@ -13,6 +15,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   user = await User.create({ email: 'tester@example.com', password: 'test-password', name: 'Tester' });
+  const login = await request(app).post('/login').send({ email: 'tester@example.com', password: 'test-password' });
+  token = login.body.token;
 });
 
 afterEach(async () => {
@@ -53,6 +57,7 @@ describe('POST /tasks', () => {
   test('creates a task', async () => {
     const res = await request(app)
       .post('/tasks')
+      .set('Authorization', `Bearer ${token}`)
       .send({ title: 'Write tests', userId: user._id.toString() });
 
     expect(res.status).toBe(201);
@@ -63,10 +68,20 @@ describe('POST /tasks', () => {
   test('returns 400 when the required title is missing', async () => {
     const res = await request(app)
       .post('/tasks')
+      .set('Authorization', `Bearer ${token}`)
       .send({ userId: user._id.toString() });
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'Title is required' });
+    expect(await Task.countDocuments()).toBe(0);
+  });
+
+  test('returns 401 without a token and creates nothing', async () => {
+    const res = await request(app)
+      .post('/tasks')
+      .send({ title: 'Sneaky', userId: user._id.toString() });
+
+    expect(res.status).toBe(401);
     expect(await Task.countDocuments()).toBe(0);
   });
 });
