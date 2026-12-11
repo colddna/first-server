@@ -1,10 +1,19 @@
 import express from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 
 const router = express.Router();
 
 // Something@something.something, with no spaces. Good enough to catch typos, not a full RFC check.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Same message for "no such user" and "wrong password", so a caller can't tell which emails are registered.
+const INVALID_LOGIN = 'Invalid email or password';
+
+// A real bcrypt hash (cost 10) to compare against when the email isn't found. This makes a
+// missing user take as long as a wrong password, so response time doesn't reveal the difference.
+const DUMMY_HASH = bcrypt.hashSync('dummy-password-never-matches', 10);
 
 router.post('/signup', async (req, res) => {
   // 1. Take only these three fields. Anything else (role, _id, createdAt...) is ignored.
@@ -48,6 +57,42 @@ router.post('/signup', async (req, res) => {
       const messages = Object.values(err.errors).map((e) => e.message);
       return res.status(400).json({ error: messages.join(', ') });
     }
+    console.error(err);
+    return res.status(500).json({ error: 'Something went wrong' });
+  }
+});
+
+router.post('/login', async (req, res) => {
+  // 1. Read email and password. They must be strings: an object like { "$ne": null }
+  //    would otherwise turn findOne into "any user whose email isn't null".
+  const { email, password } = req.body ?? {};
+  if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+    return res.status(400).json({ error: 'Email and password are required' });
+  }
+
+  try {
+    // 2. Find the user. Emails are stored trimmed and lowercased, so match that.
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
+
+    // 3. Compare the password. With no user, compare against a dummy hash anyway (see DUMMY_HASH).
+    const passwordMatches = await bcrypt.compare(password, user ? user.password : DUMMY_HASH);
+    if (!user || !passwordMatches) {
+      return res.status(401).json({ error: INVALID_LOGIN });
+    }
+
+    // 4. Sign a token that expires in 1 hour.
+    const token = jwt.sign(
+      { sub: user._id.toString(), email: user.email, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: '1h' }
+    );
+
+    // 5. Send the token and a hand-built user object, so the password hash is never included.
+    return res.status(200).json({
+      token,
+      user: { id: user._id, email: user.email, name: user.name, role: user.role },
+    });
+  } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'Something went wrong' });
   }
