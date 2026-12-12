@@ -1,9 +1,27 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { rateLimit } from 'express-rate-limit';
 import User from '../models/User.js';
 
 const router = express.Router();
+
+// Allows 5 requests per IP per minute, to slow down password guessing and mass signups.
+// Each route gets its own limiter, so logging in doesn't use up signup attempts and vice versa.
+// Skipped in tests, which log in before every test and would otherwise hit the limit.
+function authLimiter() {
+  return rateLimit({
+    windowMs: 60 * 1000,
+    limit: 5,
+    standardHeaders: 'draft-8', // RateLimit and RateLimit-Policy headers tell clients where they stand
+    legacyHeaders: false,
+    message: { error: 'Too many attempts. Please wait a minute and try again.' },
+    skip: () => process.env.NODE_ENV === 'test',
+  });
+}
+
+const signupLimiter = authLimiter();
+const loginLimiter = authLimiter();
 
 // Something@something.something, with no spaces. Good enough to catch typos, not a full RFC check.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -15,7 +33,7 @@ const INVALID_LOGIN = 'Invalid email or password';
 // missing user take as long as a wrong password, so response time doesn't reveal the difference.
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-never-matches', 10);
 
-router.post('/signup', async (req, res) => {
+router.post('/signup', signupLimiter, async (req, res) => {
   // 1. Take only these three fields. Anything else (role, _id, createdAt...) is ignored.
   const { email, password, name } = req.body ?? {};
 
@@ -62,7 +80,7 @@ router.post('/signup', async (req, res) => {
   }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   // 1. Read email and password. They must be strings: an object like { "$ne": null }
   //    would otherwise turn findOne into "any user whose email isn't null".
   const { email, password } = req.body ?? {};
