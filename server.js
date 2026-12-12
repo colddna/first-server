@@ -1,3 +1,6 @@
+// Load .env before any other module runs, so values read at import time
+// (like CLIENT_URL in app.js) are already set.
+import 'dotenv/config';
 import { loadConfig, connectDB } from './config/db.js';
 import app from './app.js';
 
