@@ -86,6 +86,30 @@ describe('Protected routes', () => {
     expect(res.body).toEqual({ error: 'Authorization header missing' });
   });
 
+  test('GET /tasks with a malformed token returns 401', async () => {
+    const res = await request(app).get('/tasks').set('Authorization', 'Bearer not-a-real-token');
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Invalid token' });
+  });
+
+  test('GET /tasks with an expired token returns 401', async () => {
+    const user = await User.create({ email: 'expired@example.com', password: 'password-x', name: 'Expired' });
+    const now = Math.floor(Date.now() / 1000);
+    // Signed with the real secret, so the only thing wrong with it is that it expired a minute ago.
+    const expired = jwt.sign({ sub: user._id.toString(), iat: now - 3600, exp: now - 60 }, process.env.JWT_SECRET);
+
+    const res = await request(app).get('/tasks').set('Authorization', `Bearer ${expired}`);
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Token expired' });
+
+    // Control: the same claims with a future expiry are accepted, so the 401 above was caused by the expiry alone.
+    const fresh = jwt.sign({ sub: user._id.toString(), iat: now, exp: now + 3600 }, process.env.JWT_SECRET);
+    const ok = await request(app).get('/tasks').set('Authorization', `Bearer ${fresh}`);
+    expect(ok.status).toBe(200);
+  });
+
   test("returns 403 when user B tries to delete user A's task, and the task survives", async () => {
     const tokenA = await signUpAndLogIn('a@example.com', 'password-a', 'User A');
     const tokenB = await signUpAndLogIn('b@example.com', 'password-b', 'User B');
