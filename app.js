@@ -1,4 +1,5 @@
 import express from 'express';
+import cors from 'cors';
 import morgan from 'morgan';
 import { requestTimer } from './middleware/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -13,6 +14,13 @@ const app = express();
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
+
+// Only the frontend's origin may call this API from a browser; no wildcard.
+// CORS runs before body parsing and the routes so preflight (OPTIONS) requests
+// are answered here and every response, errors included, carries the CORS headers.
+const CLIENT_URL = process.env.CLIENT_URL ?? 'http://localhost:8081';
+app.use(cors({ origin: CLIENT_URL }));
+
 app.use(express.json());
 if (process.env.NODE_ENV !== 'test') {
   app.use(requestTimer);
