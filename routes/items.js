@@ -47,6 +47,22 @@ function sendError(res, err) {
   return res.status(500).json({ error: 'Something went wrong' });
 }
 
+// Load the task in :id and check the caller owns it.
+// Sends 404 if there's no such task, 403 if it belongs to someone else, and returns null in both cases;
+// otherwise returns the task. Older tasks saved before userId existed have no owner, so they get 403 too.
+async function findOwnTask(req, res) {
+  const task = await Task.findById(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: 'Not found' });
+    return null;
+  }
+  if (task.userId?.toString() !== req.user.sub) {
+    res.status(403).json({ error: 'Forbidden' });
+    return null;
+  }
+  return task;
+}
+
 // GET /tasks is protected because tasks are personal and each one exposes its owner's email, name, and role.
 router.get('/', requireAuth, async (req, res) => {
   // Only the caller's own tasks; the other query options below narrow this further.
@@ -85,14 +101,9 @@ router.get('/', requireAuth, async (req, res) => {
 // GET /tasks/:id is protected because a single task reveals its owner's details just like the list does.
 router.get('/:id', requireAuth, async (req, res) => {
   try {
-    const task = await Task.findById(req.params.id);
-    if (!task) return res.status(404).json({ error: 'Not found' });
-
-    // Compare owners before populate, while task.userId is still a plain id.
-    // Older tasks saved before userId existed have no owner (undefined), so they belong to no one: 403.
-    if (task.userId?.toString() !== req.user.sub) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+    // Check ownership before populate, while task.userId is still a plain id.
+    const task = await findOwnTask(req, res);
+    if (!task) return;
 
     await task.populate('userId', USER_FIELDS);
     res.status(200).json(task);
@@ -128,12 +139,12 @@ router.post('/', requireAuth, async (req, res) => {
 
 router.put('/:id', requireAuth, async (req, res) => {
   try {
-    const task = await Task.findByIdAndUpdate(req.params.id, pickEditable(req.body ?? {}), {
-      returnDocument: 'after',
-      runValidators: true,
-    });
-    if (!task) return res.status(404).json({ error: 'Not found' });
+    const task = await findOwnTask(req, res);
+    if (!task) return;
 
+    // save() runs the schema validators, so a bad priority or dueDate still gets a 400.
+    task.set(pickEditable(req.body ?? {}));
+    await task.save();
     res.status(200).json(task);
   } catch (err) {
     return sendError(res, err);
@@ -142,9 +153,10 @@ router.put('/:id', requireAuth, async (req, res) => {
 
 router.delete('/:id', requireAuth, async (req, res) => {
   try {
-    const task = await Task.findByIdAndDelete(req.params.id);
-    if (!task) return res.status(404).json({ error: 'Not found' });
+    const task = await findOwnTask(req, res);
+    if (!task) return;
 
+    await task.deleteOne();
     res.status(200).json({ message: 'Task deleted', task });
   } catch (err) {
     return sendError(res, err);

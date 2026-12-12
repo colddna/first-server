@@ -138,3 +138,80 @@ describe('POST /tasks', () => {
     expect(await Task.countDocuments()).toBe(0);
   });
 });
+
+describe('PUT /tasks/:id', () => {
+  test('updates your own task', async () => {
+    const task = await Task.create({ title: 'Old title', userId: user._id });
+
+    const res = await request(app)
+      .put(`/tasks/${task._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'New title', done: true });
+
+    expect(res.status).toBe(200);
+    expect(res.body.title).toBe('New title');
+    expect(res.body.done).toBe(true);
+  });
+
+  test("returns 403 for another user's task and leaves it unchanged", async () => {
+    const otherUser = await User.create({ email: 'other@example.com', password: 'other-password', name: 'Other' });
+    const theirTask = await Task.create({ title: 'Their task', userId: otherUser._id });
+
+    const res = await request(app)
+      .put(`/tasks/${theirTask._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Hijacked' });
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'Forbidden' });
+    expect((await Task.findById(theirTask._id)).title).toBe('Their task');
+  });
+
+  test('returns 404 for a task that does not exist', async () => {
+    const res = await request(app)
+      .put('/tasks/000000000000000000000000')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Nothing here' });
+
+    expect(res.status).toBe(404);
+  });
+
+  test('returns 400 for an invalid priority on your own task', async () => {
+    const task = await Task.create({ title: 'Mine', userId: user._id });
+
+    const res = await request(app)
+      .put(`/tasks/${task._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ priority: 'urgent' });
+
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('DELETE /tasks/:id', () => {
+  test('deletes your own task', async () => {
+    const task = await Task.create({ title: 'Delete me', userId: user._id });
+
+    const res = await request(app).delete(`/tasks/${task._id}`).set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(await Task.findById(task._id)).toBeNull();
+  });
+
+  test("returns 403 for another user's task and does not delete it", async () => {
+    const otherUser = await User.create({ email: 'other@example.com', password: 'other-password', name: 'Other' });
+    const theirTask = await Task.create({ title: 'Keep me', userId: otherUser._id });
+
+    const res = await request(app).delete(`/tasks/${theirTask._id}`).set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'Forbidden' });
+    expect(await Task.findById(theirTask._id)).not.toBeNull();
+  });
+
+  test('returns 404 for a task that does not exist', async () => {
+    const res = await request(app).delete('/tasks/000000000000000000000000').set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(404);
+  });
+});
