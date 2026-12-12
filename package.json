@@ -25,6 +25,7 @@
   },
   "jest": {
     "testEnvironment": "node",
+    "maxWorkers": 1,
     "transform": {}
   }
 }
