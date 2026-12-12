@@ -5,6 +5,7 @@ import app from '../../app.js';
 import Task from '../../models/Task.js';
 import User from '../../models/User.js';
 import { connectTestDb, clearTestDb, disconnectTestDb } from '../testDb.js';
+import { resetRateLimits } from '../../routes/auth.js';
 
 beforeAll(async () => {
   await connectTestDb();
@@ -12,6 +13,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   await clearTestDb();
+  await resetRateLimits();
 });
 
 afterAll(async () => {
@@ -127,5 +129,67 @@ describe('Protected routes', () => {
     expect(res.status).toBe(403);
     expect(res.body).toEqual({ error: 'Forbidden' });
     expect(await Task.findById(created.body._id)).not.toBeNull();
+  });
+});
+
+describe('Rate limiting', () => {
+  const TOO_MANY = { error: 'Too many attempts. Please wait a minute and try again.' };
+
+  test('blocks the 6th login in a minute with 429, even with the right password', async () => {
+    await User.create({ email: 'limited@example.com', password: 'right-password', name: 'Limited' });
+
+    // 5 wrong guesses use up the allowance; each one still reaches the route and gets a normal 401.
+    for (let i = 0; i < 5; i++) {
+      const res = await request(app).post('/login').send({ email: 'limited@example.com', password: 'wrong-guess' });
+      expect(res.status).toBe(401);
+    }
+
+    // The 6th is stopped before the route runs, so the correct password doesn't get a token.
+    const res = await request(app).post('/login').send({ email: 'limited@example.com', password: 'right-password' });
+
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual(TOO_MANY);
+    expect(res.body.token).toBeUndefined();
+    expect(res.headers['retry-after']).toBeDefined();
+  });
+
+  test('blocks the 6th signup in a minute with 429 and creates no user', async () => {
+    for (let i = 1; i <= 5; i++) {
+      const res = await request(app)
+        .post('/signup')
+        .send({ email: `user${i}@example.com`, password: 'password-123', name: `User ${i}` });
+      expect(res.status).toBe(201);
+    }
+
+    const res = await request(app)
+      .post('/signup')
+      .send({ email: 'user6@example.com', password: 'password-123', name: 'User 6' });
+
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual(TOO_MANY);
+    expect(await User.findOne({ email: 'user6@example.com' })).toBeNull();
+  });
+
+  test('counts login and signup separately', async () => {
+    for (let i = 0; i < 6; i++) {
+      await request(app).post('/login').send({ email: 'nobody@example.com', password: 'wrong-guess' });
+    }
+    const blocked = await request(app).post('/login').send({ email: 'nobody@example.com', password: 'wrong-guess' });
+    expect(blocked.status).toBe(429);
+
+    // Login is used up, but signup still has its own 5 attempts.
+    const res = await request(app)
+      .post('/signup')
+      .send({ email: 'fresh@example.com', password: 'password-123', name: 'Fresh' });
+    expect(res.status).toBe(201);
+  });
+
+  test('does not limit other routes', async () => {
+    for (let i = 0; i < 7; i++) {
+      await request(app).post('/login').send({ email: 'nobody@example.com', password: 'wrong-guess' });
+    }
+
+    const res = await request(app).get('/api/hello');
+    expect(res.status).toBe(200);
   });
 });

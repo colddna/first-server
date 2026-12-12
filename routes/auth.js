@@ -1,27 +1,35 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, MemoryStore } from 'express-rate-limit';
 import User from '../models/User.js';
 
 const router = express.Router();
 
+// Each route counts in its own store, so logging in doesn't use up signup attempts and vice versa.
+const signupStore = new MemoryStore();
+const loginStore = new MemoryStore();
+
 // Allows 5 requests per IP per minute, to slow down password guessing and mass signups.
-// Each route gets its own limiter, so logging in doesn't use up signup attempts and vice versa.
-// Skipped in tests, which log in before every test and would otherwise hit the limit.
-function authLimiter() {
+function authLimiter(store) {
   return rateLimit({
     windowMs: 60 * 1000,
     limit: 5,
     standardHeaders: 'draft-8', // RateLimit and RateLimit-Policy headers tell clients where they stand
     legacyHeaders: false,
     message: { error: 'Too many attempts. Please wait a minute and try again.' },
-    skip: () => process.env.NODE_ENV === 'test',
+    store,
   });
 }
 
-const signupLimiter = authLimiter();
-const loginLimiter = authLimiter();
+const signupLimiter = authLimiter(signupStore);
+const loginLimiter = authLimiter(loginStore);
+
+// Clears every IP's count. Tests call this between tests, the way they empty the database,
+// so each test starts with a fresh 5 attempts instead of inheriting the previous test's count.
+export async function resetRateLimits() {
+  await Promise.all([signupStore.resetAll(), loginStore.resetAll()]);
+}
 
 // Something@something.something, with no spaces. Good enough to catch typos, not a full RFC check.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

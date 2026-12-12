@@ -3,6 +3,7 @@ import app from '../../app.js';
 import Task from '../../models/Task.js';
 import User from '../../models/User.js';
 import { connectTestDb, clearTestDb, disconnectTestDb } from '../testDb.js';
+import { resetRateLimits } from '../../routes/auth.js';
 
 // Every task needs an owner, so each test gets a fresh user to attach tasks to,
 // plus a login token for the routes that require one.
@@ -21,6 +22,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await clearTestDb();
+  await resetRateLimits();
 });
 
 afterAll(async () => {
