@@ -3,6 +3,8 @@ import Task from '../models/Task.js';
 // Registers the User model so .populate('userId') can find it.
 import '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
+import { uploadImage, IMAGE_EXTENSIONS } from '../middleware/upload.js';
+import { storeFile } from '../lib/storage.js';
 
 const router = express.Router();
 
@@ -145,6 +147,34 @@ router.put('/:id', requireAuth, async (req, res) => {
     // save() runs the schema validators, so a bad priority or dueDate still gets a 400.
     task.set(pickEditable(req.body ?? {}));
     await task.save();
+    res.status(200).json(task);
+  } catch (err) {
+    return sendError(res, err);
+  }
+});
+
+// POST /tasks/:id/image with multipart/form-data, one file in the "image" field.
+// requireAuth runs first, so anonymous uploads are refused before any file is read into memory.
+router.post('/:id/image', requireAuth, uploadImage, async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: 'No file uploaded: send an image in the "image" field' });
+  }
+
+  try {
+    // Check ownership before storing anything, so nothing is written for someone else's task.
+    const task = await findOwnTask(req, res);
+    if (!task) return;
+
+    // Our own name, not the uploader's: unique per upload and with an extension we chose.
+    const filename = `${task.id}-${Date.now()}${IMAGE_EXTENSIONS[req.file.mimetype]}`;
+
+    // Saves the FILE: the image bytes go to storage, and we get back where they can be loaded from.
+    const url = await storeFile(req.file.buffer, filename);
+
+    // Saves the URL: only that string is written to the task in MongoDB, never the image itself.
+    task.imageUrl = url;
+    await task.save();
+
     res.status(200).json(task);
   } catch (err) {
     return sendError(res, err);

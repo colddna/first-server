@@ -6,6 +6,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 import itemsRouter from './routes/items.js';
 import authRouter from './routes/auth.js';
 import weatherRouter from './routes/weather.js';
+import { uploadDir } from './lib/storage.js';
 
 // Builds the Express app without connecting to MongoDB or listening on a port,
 // so tests can import it and send requests straight to it with Supertest.
@@ -34,6 +35,12 @@ app.get('/api/hello', async (req, res) => {
 app.get('/api/time', async (req, res) => {
   res.json({ now: new Date().toISOString() });
 });
+
+// Serves uploaded images at /uploads/<filename>, the URLs storeFile() hands back.
+// nosniff makes browsers trust the Content-Type (set from our own file extension) instead of guessing.
+app.use('/uploads', express.static(uploadDir(), {
+  setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
+}));
 
 app.use('/api/weather', weatherRouter);
 app.use('/', authRouter);

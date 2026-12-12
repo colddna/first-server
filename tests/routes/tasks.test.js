@@ -217,3 +217,111 @@ describe('DELETE /tasks/:id', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('POST /tasks/:id/image', () => {
+  // A tiny but real PNG header is enough; the route checks the declared type, not the pixels.
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  let uploadDir;
+
+  beforeAll(async () => {
+    const fs = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    uploadDir = await fs.mkdtemp(path.join(os.tmpdir(), 'task-uploads-'));
+    process.env.UPLOAD_DIR = uploadDir;
+  });
+
+  afterAll(async () => {
+    const fs = await import('node:fs/promises');
+    delete process.env.UPLOAD_DIR;
+    await fs.rm(uploadDir, { recursive: true, force: true });
+  });
+
+  test('stores the file and saves its URL on the task', async () => {
+    const fs = await import('node:fs/promises');
+    const path = await import('node:path');
+    const task = await Task.create({ title: 'With photo', userId: user._id });
+
+    const res = await request(app)
+      .post(`/tasks/${task._id}/image`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('image', png, { filename: 'photo.png', contentType: 'image/png' });
+
+    expect(res.status).toBe(200);
+    expect(res.body._id).toBe(task._id.toString());
+    expect(res.body.imageUrl).toMatch(new RegExp(`/uploads/${task._id}-\\d+\\.png$`));
+
+    // The URL is saved in the database...
+    const saved = await Task.findById(task._id);
+    expect(saved.imageUrl).toBe(res.body.imageUrl);
+    // ...and the file itself is in storage, byte for byte.
+    const stored = await fs.readFile(path.join(uploadDir, path.basename(res.body.imageUrl)));
+    expect(stored.equals(png)).toBe(true);
+  });
+
+  test('returns 400 when no file is sent', async () => {
+    const task = await Task.create({ title: 'No photo', userId: user._id });
+
+    const res = await request(app).post(`/tasks/${task._id}/image`).set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/No file uploaded/);
+  });
+
+  test('returns 400 for a file that is not an image', async () => {
+    const task = await Task.create({ title: 'Wrong type', userId: user._id });
+
+    const res = await request(app)
+      .post(`/tasks/${task._id}/image`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('image', Buffer.from('<script>alert(1)</script>'), { filename: 'x.html', contentType: 'text/html' });
+
+    expect(res.status).toBe(400);
+    expect((await Task.findById(task._id)).imageUrl).toBeUndefined();
+  });
+
+  test('returns 400 when the file is sent under another field name', async () => {
+    const task = await Task.create({ title: 'Wrong field', userId: user._id });
+
+    const res = await request(app)
+      .post(`/tasks/${task._id}/image`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('photo', png, { filename: 'photo.png', contentType: 'image/png' });
+
+    expect(res.status).toBe(400);
+  });
+
+  test('returns 401 without a token', async () => {
+    const task = await Task.create({ title: 'Private', userId: user._id });
+
+    const res = await request(app)
+      .post(`/tasks/${task._id}/image`)
+      .attach('image', png, { filename: 'photo.png', contentType: 'image/png' });
+
+    expect(res.status).toBe(401);
+  });
+
+  test("returns 403 for another user's task and saves nothing", async () => {
+    const otherUser = await User.create({ email: 'other@example.com', password: 'other-password', name: 'Other' });
+    const theirTask = await Task.create({ title: 'Theirs', userId: otherUser._id });
+
+    const res = await request(app)
+      .post(`/tasks/${theirTask._id}/image`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('image', png, { filename: 'photo.png', contentType: 'image/png' });
+
+    expect(res.status).toBe(403);
+    expect((await Task.findById(theirTask._id)).imageUrl).toBeUndefined();
+  });
+
+  test('cannot set imageUrl through PUT', async () => {
+    const task = await Task.create({ title: 'Plain', userId: user._id });
+
+    await request(app)
+      .put(`/tasks/${task._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ imageUrl: 'https://evil.example/x.png' });
+
+    expect((await Task.findById(task._id)).imageUrl).toBeUndefined();
+  });
+});

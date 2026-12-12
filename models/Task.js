@@ -23,6 +23,10 @@ const taskSchema = new mongoose.Schema(
     dueDate: {
       type: Date,
     },
+    // Set only by POST /tasks/:id/image, never by PUT, so clients can't point it at an arbitrary URL.
+    imageUrl: {
+      type: String,
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
