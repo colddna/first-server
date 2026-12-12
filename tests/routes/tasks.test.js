@@ -4,6 +4,7 @@ import Task from '../../models/Task.js';
 import User from '../../models/User.js';
 import { connectTestDb, clearTestDb, disconnectTestDb } from '../testDb.js';
 import { resetRateLimits } from '../../routes/auth.js';
+import { UPLOAD_ERRORS } from '../../middleware/upload.js';
 
 // Every task needs an owner, so each test gets a fresh user to attach tasks to,
 // plus a login token for the routes that require one.
@@ -277,7 +278,48 @@ describe('POST /tasks/:id/image', () => {
       .attach('image', Buffer.from('<script>alert(1)</script>'), { filename: 'x.html', contentType: 'text/html' });
 
     expect(res.status).toBe(400);
+    expect(res.body.error).toBe(UPLOAD_ERRORS.wrongType);
     expect((await Task.findById(task._id)).imageUrl).toBeUndefined();
+  });
+
+  test('returns 400 naming the type rule for an image type off the whitelist (GIF)', async () => {
+    const task = await Task.create({ title: 'GIF', userId: user._id });
+
+    const res = await request(app)
+      .post(`/tasks/${task._id}/image`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('image', Buffer.from('GIF89a'), { filename: 'x.gif', contentType: 'image/gif' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: UPLOAD_ERRORS.wrongType });
+    expect((await Task.findById(task._id)).imageUrl).toBeUndefined();
+  });
+
+  test('returns 400 naming the size rule for a file over 5 MB, and saves nothing', async () => {
+    const task = await Task.create({ title: 'Too big', userId: user._id });
+    const tooBig = Buffer.alloc(5 * 1024 * 1024 + 1);
+
+    const res = await request(app)
+      .post(`/tasks/${task._id}/image`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('image', tooBig, { filename: 'big.png', contentType: 'image/png' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: UPLOAD_ERRORS.tooLarge });
+    expect((await Task.findById(task._id)).imageUrl).toBeUndefined();
+  });
+
+  test('accepts a file of exactly 5 MB', async () => {
+    const task = await Task.create({ title: 'Just fits', userId: user._id });
+    const atLimit = Buffer.alloc(5 * 1024 * 1024);
+
+    const res = await request(app)
+      .post(`/tasks/${task._id}/image`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('image', atLimit, { filename: 'max.jpg', contentType: 'image/jpeg' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.imageUrl).toMatch(/\.jpg$/);
   });
 
   test('returns 400 when the file is sent under another field name', async () => {

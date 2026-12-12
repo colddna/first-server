@@ -3,7 +3,7 @@ import Task from '../models/Task.js';
 // Registers the User model so .populate('userId') can find it.
 import '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
-import { uploadImage, IMAGE_EXTENSIONS } from '../middleware/upload.js';
+import { uploadImage, handleUploadError, IMAGE_EXTENSIONS } from '../middleware/upload.js';
 import { storeFile } from '../lib/storage.js';
 
 const router = express.Router();
@@ -155,7 +155,8 @@ router.put('/:id', requireAuth, async (req, res) => {
 
 // POST /tasks/:id/image with multipart/form-data, one file in the "image" field.
 // requireAuth runs first, so anonymous uploads are refused before any file is read into memory.
-router.post('/:id/image', requireAuth, uploadImage, async (req, res) => {
+// handleUploadError answers a file that breaks the size or type rule with a 400 (see middleware/upload.js).
+router.post('/:id/image', requireAuth, uploadImage, handleUploadError, async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No file uploaded: send an image in the "image" field' });
   }
